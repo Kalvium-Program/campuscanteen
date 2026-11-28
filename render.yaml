@@ -6,6 +6,7 @@ services:
     dockerfilePath: ./api/Dockerfile
     dockerContext: ./api
     plan: free
+    region: singapore
     healthCheckPath: /api/health
     envVars:
       - { key: NODE_ENV, value: production }
