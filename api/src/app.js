@@ -12,11 +12,13 @@ function verify(tok) {
   return mac.length === want.length && timingSafeEqual(Buffer.from(mac), Buffer.from(want)) ? Number(id) : null;
 }
 
-// tiny in-memory rate limiter (fine for one instance)
+// Tiny in-memory rate limiter. Keyed per STUDENT when a valid token is present, else per IP.
+// (A whole class shares one campus Wi-Fi IP, so per-IP limits would lock students out.)
 const hits = new Map();
-function limit(max, windowMs) {
+const who = (req) => { const id = verify((req.headers.authorization || '').replace('Bearer ', '')); return id ? 's' + id : 'ip' + req.ip; };
+function limit(max, windowMs, scope = 'who') {
   return (req, res, next) => {
-    const k = req.ip + req.path, now = Date.now();
+    const k = (scope === 'ip' ? 'ip' + req.ip : who(req)) + req.method + req.path, now = Date.now();
     const arr = (hits.get(k) || []).filter((t) => now - t < windowMs);
     arr.push(now); hits.set(k, arr);
     if (arr.length > max) return res.status(429).json({ error: 'Slow down a little and try again.' });
@@ -47,11 +49,11 @@ export function makeApp() {
   const origins = (process.env.WEB_ORIGIN || '*').split(',').map((s) => s.trim());
   app.use(cors({ origin: origins.includes('*') ? true : origins }));
   app.use(express.json({ limit: '10kb' }));
-  app.use(limit(120, 60_000));
+  app.use(limit(300, 60_000));
 
   app.get('/api/health', wrap(async (_q, res) => { await pool.query('SELECT 1'); res.json({ ok: true }); }));
 
-  app.post('/api/join', limit(15, 60_000), wrap(async (req, res) => {
+  app.post('/api/join', limit(400, 60_000, 'ip'), wrap(async (req, res) => {
     const base = String(req.body?.nickname || '').replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 16);
     if (base.length < 2) return res.status(400).json({ error: 'Pick a nickname of 2 to 16 letters or numbers. Use a made-up name, not your real one.' });
     const { run, trace } = tracer();

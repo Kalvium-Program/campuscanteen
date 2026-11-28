@@ -2,14 +2,15 @@ const API = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const inr = (n) => '₹' + Number(n).toLocaleString('en-IN');
-const KEY = 'cc.session.v1', MKEY = 'cc.missions.v1';
+const KEY = 'cc.session.v2';
+const mkey = () => 'cc.missions.v2.' + (S.nonce || 'none');
 
 const S = {
   token: null, me: null, menu: [], cat: 'All', tab: 'menu', cart: {}, board: null, orders: null,
   trace: null, tracedFor: null, xray: true, busy: false,
-  missions: JSON.parse(localStorage.getItem(MKEY) || '{}'),
+  missions: {}, nonce: null,
 };
-try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { S.token = s.token; S.me = s.me; } } catch {}
+try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { S.token = s.token; S.me = s.me; S.nonce = s.nonce; S.missions = JSON.parse(localStorage.getItem(mkey()) || '{}'); } } catch {}
 
 const GROUPS = {
   DDL: ['DDL', 'defines the structure', 'Creates or changes tables. You will write it from Module 1.'],
@@ -31,7 +32,7 @@ const MISSIONS = [
 const done = (id) => !!S.missions[id];
 function complete(id) {
   if (done(id)) return;
-  S.missions[id] = 1; localStorage.setItem(MKEY, JSON.stringify(S.missions));
+  S.missions[id] = 1; localStorage.setItem(mkey(), JSON.stringify(S.missions));
   S.learn = MISSIONS.find((m) => m.id === id);
   toast(`Mission ${MISSIONS.findIndex((m) => m.id === id) + 1} done ✓`, 'ok');
 }
@@ -61,7 +62,7 @@ function toast(msg, kind = '') {
   t.textContent = msg; t.className = 'toast show ' + kind; clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = 'toast'), 3800);
 }
 function setTrace(trace, label, endpoint) { S.trace = trace || null; S.tracedFor = { label, endpoint }; }
-function logout() { localStorage.removeItem(KEY); S.token = S.me = null; S.cart = {}; render(); }
+function logout() { localStorage.removeItem(KEY); localStorage.removeItem(mkey()); S.token = S.me = S.nonce = null; S.missions = {}; S.learn = null; S.trace = null; S.cart = {}; S.orders = S.board = null; render(); }
 
 /* ---------- data actions ---------- */
 async function loadMenu(trace = false) {
@@ -70,12 +71,12 @@ async function loadMenu(trace = false) {
   S.menu = r.data.items; S.me = r.data.student; save();
   if (trace) setTrace(r.data.trace, 'You opened the menu', 'GET /api/menu');
 }
-const save = () => localStorage.setItem(KEY, JSON.stringify({ token: S.token, me: S.me }));
+const save = () => localStorage.setItem(KEY, JSON.stringify({ token: S.token, me: S.me, nonce: S.nonce }));
 
 async function join(nick) {
   const r = await api('/api/join', { method: 'POST', body: { nickname: nick } });
   if (!r.ok) { toast(r.data.error || 'Could not join.', 'bad'); return; }
-  S.token = r.data.token; S.me = r.data.student; save();
+  S.token = r.data.token; S.me = r.data.student; S.nonce = Math.random().toString(36).slice(2); S.missions = {}; S.learn = null; save();
   await loadMenu(); setTrace(r.data.trace, 'You joined CampusCanteen', 'POST /api/join');
   render();
 }
@@ -242,7 +243,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('submit', (e) => { if (e.target.id === 'jf') { e.preventDefault(); join($('#nick').value); } });
 
-window.addEventListener('beforeunload', () => sessionStorage.setItem('cc.reloaded', '1'));
+if (performance.getEntriesByType('navigation')[0]?.type === 'reload') sessionStorage.setItem('cc.reloaded', '1');
 setInterval(async () => { if (S.token && S.tab === 'board' && !document.hidden && !S.busy) { const r = await api('/api/board').catch(() => null); if (r?.ok) { S.board = r.data; render(); } } }, 8000);
 
 (async function start() {
