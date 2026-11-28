@@ -1,0 +1,9 @@
+{
+  "name": "campuscanteen-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "dev": "node --watch --env-file=.env src/server.js", "start": "node src/server.js", "test": "node --test --env-file=.env.test tests/" },
+  "dependencies": { "cors": "^2.8.5", "express": "^5.1.0", "pg": "^8.13.0" }
+}
