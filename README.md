@@ -1,5 +1,7 @@
 # CampusCanteen
 
+**Live:** https://campuscanteen-delta.vercel.app · API: https://campuscanteen-api.onrender.com
+
 A real, shared pre-order app for a campus canteen, and the **whole-game app** for the Kalvium course *Databases for Product Development* (LU 1.1, Course Orientation).
 
 Learners join with a made-up nickname, order food with ₹300 of play money, and watch the **X-ray panel** show, for every tap, the SQL that ran in PostgreSQL, which rows changed, and what the DBMS refused. Everyone shares one database, so the Live board shows the whole batch ordering.
