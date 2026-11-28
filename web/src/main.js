@@ -19,17 +19,21 @@ const GROUPS = {
   DCL: ['DCL', 'controls who can do what', 'GRANT, REVOKE. Module 4.'],
 };
 const MISSIONS = [
-  { id: 'order', t: 'Place your first order', d: 'Add a Masala Dosa and a Masala Chai, then tap Place order. Watch what the database does.' },
-  { id: 'refresh', t: 'Refresh the page', d: 'Reload the browser tab, then open My orders. Your order is still there. Why?' },
-  { id: 'board', t: 'See everyone else', d: 'Open Live board. Orders from other students appear because they share one database.' },
-  { id: 'fail', t: 'Break it on purpose', d: 'Order something you cannot afford. See the database refuse and undo everything.' },
+  { id: 'order', icon: '🛒', t: 'Place your first order', d: 'Add a Masala Dosa and a Masala Chai to your cart, then tap Place order. Then read the X-ray on the right, step by step.',
+    learn: 'One tap became many SQL steps inside a single transaction. The order, its lines and the wallet charge are saved together, or not at all.' },
+  { id: 'refresh', icon: '🔄', t: 'Refresh the page', d: 'Reload this browser tab, then open My orders. Your order should still be there.',
+    learn: 'The page forgot everything, but the database did not. Stored data survives refreshes, closed tabs and server restarts.' },
+  { id: 'board', icon: '📡', t: 'See the whole batch', d: 'Open the Live board. You will see orders from other students too.',
+    learn: 'Other students\' orders appear because everyone reads the same tables. That is why a spreadsheet on one laptop cannot run a product.' },
+  { id: 'fail', icon: '💥', t: 'Break it on purpose', d: 'Order something you cannot afford. Watch the database refuse, and undo everything.',
+    learn: 'Postgres refused to let your wallet go below ₹0 (a CHECK rule), then ROLLBACK undid the order. The rule lives in the database, so no buggy app can break it.' },
 ];
 const done = (id) => !!S.missions[id];
 function complete(id) {
   if (done(id)) return;
   S.missions[id] = 1; localStorage.setItem(MKEY, JSON.stringify(S.missions));
-  const n = MISSIONS.findIndex((m) => m.id === id);
-  toast(`Mission ${n + 1} done ✓`, 'ok');
+  S.learn = MISSIONS.find((m) => m.id === id);
+  toast(`Mission ${MISSIONS.findIndex((m) => m.id === id) + 1} done ✓`, 'ok');
 }
 
 /* ---------- API ---------- */
@@ -113,25 +117,40 @@ function hl(sql) {
   h = h.replace(/\b(SELECT|FROM|WHERE|JOIN|LEFT|ON|GROUP BY|ORDER BY|LIMIT|INSERT INTO|VALUES|UPDATE|SET|DELETE|RETURNING|BEGIN|COMMIT|ROLLBACK|AND|AS|FOR UPDATE|CASE|WHEN|THEN|ELSE|END|FILTER|ANY|DESC|COUNT|SUM|COALESCE|STRING_AGG|DISTINCT|LEAST|NOW|INTERVAL|CURRENT_DATE|NULL|IS)\b/g, '<span class="kw">$1</span>');
   return h;
 }
+const RULES = {
+  students_wallet_check: 'Rule broken: a wallet can never go below ₹0.',
+  students_nickname_key: 'Rule broken: every nickname must be unique.',
+  menu_items_price_check: 'Rule broken: a price must be above ₹0.',
+  order_items_qty_check: 'Rule broken: quantity must be at least 1.',
+};
 function xrayHtml() {
-  if (!S.trace) return `<div class="intro"><b>This panel is the database, in slow motion.</b><br>Every tap in the app becomes SQL, and SQL is what Postgres actually understands. Do something on the left and watch it appear here.
-    <div class="legend">${Object.entries(GROUPS).map(([k, g]) => `<span class="tag ${k}">${k}</span><span><b>${g[1]}</b><br><small style="color:#94a3b8">${g[2]}</small></span>`).join('')}</div></div>`;
+  if (!S.trace) return `<div class="intro"><div class="big">🩻</div><b>This is the database, in slow motion.</b>
+    <p>Every tap in the app turns into SQL, the language Postgres understands. Do something on the left and each step appears here, with what it did.</p>
+    <div class="legend">${Object.entries(GROUPS).map(([k, g]) => `<span class="tag ${k}">${k}</span><span><b>${g[1]}</b><small>${g[2]}</small></span>`).join('')}</div></div>`;
   const t = S.trace, f = S.tracedFor || {};
-  const failed = t.some((s) => s.error);
-  const writes = t.filter((s) => s.group === 'DML' && !s.error).length;
-  const groups = [...new Set(t.map((s) => s.group))];
-  const summary = failed
-    ? `<div class="sum bad"><b>Refused.</b> Postgres blocked a step, so it undid the rest. Nothing was saved.</div>`
-    : `<div class="sum ok"><b>${t.length} SQL ${t.length === 1 ? 'statement' : 'statements'}</b> ran${writes ? `, ${writes} changed data` : ', none changed data'}. ${groups.map((g) => `<span class="tag ${g}">${g}</span>`).join(' ')}</div>`;
-  const flow = `<div class="flow"><div><b>1 · You</b>${esc(f.label || '')}</div><div class="ar">→</div><div><b>2 · The app asks</b><code>${esc(f.endpoint || '')}</code></div><div class="ar">→</div><div><b>3 · Postgres runs</b>${t.length} step${t.length === 1 ? '' : 's'} below</div></div>`;
+  const errAt = t.findIndex((s) => s.error);
+  const failed = errAt >= 0;
+  const added = t.filter((s) => s.group === 'DML' && !s.error).length;
+  const head = failed
+    ? `<div class="verdict bad"><div class="vi">🛑</div><div><b>Refused at step ${errAt + 1}</b><span>${esc(RULES[t[errAt].constraint] || t[errAt].error)} Postgres undid every earlier step, so nothing was saved.</span></div></div>`
+    : `<div class="verdict ok"><div class="vi">✅</div><div><b>Done in ${t.length} step${t.length === 1 ? '' : 's'}</b><span>${added ? `${added} write${added === 1 ? '' : 's'} saved to the database.` : 'Only reads. Nothing was changed.'}</span></div></div>`;
+  const flow = `<div class="flow"><div><b>You</b>${esc(f.label || '')}</div><i>→</i><div><b>App asks</b><code>${esc(f.endpoint || '')}</code></div><i>→</i><div><b>Postgres</b>${t.length} step${t.length === 1 ? '' : 's'}</div></div>`;
   const steps = t.map((s, i) => {
-    const open = s.error || s.group === 'DML' || s.group === 'TCL' && /ROLLBACK|COMMIT/.test(s.sql) ? 'open' : '';
+    const undone = failed && !s.error && s.group === 'DML';
+    const open = s.error || (s.group === 'DML' && !failed) ? 'open' : '';
     const g = GROUPS[s.group];
-    const rows = s.rows?.length ? `<div class="result"><div class="h">${s.group === 'DML' ? (failed ? 'Row(s) written, then UNDONE by ROLLBACK' : 'Row(s) now in the table') : 'Rows returned'} (${s.count})</div>${table(s.rows, s.group === 'DML')}</div>` : '';
-    return `<div class="step ${s.error ? 'err' : ''} ${open} fresh"><button class="step-h" data-toggle><span class="no">${i + 1}</span><span class="tag ${s.group}">${s.group}</span><span class="nt">${esc(s.note)}</span><span class="ms2">${s.ms ?? ''}ms</span><span class="chev">›</span></button>
-      <div class="step-b">${s.tables?.length ? `<div class="tchips">${s.tables.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}<pre>${hl(s.sql)}</pre><div class="why"><b>${g[0]}</b> ${g[1]}.</div>${rows}${s.error ? `<div class="errbox">✗ PostgreSQL said: ${esc(s.error)}</div>` : ''}</div></div>`;
+    const rows = s.rows?.length ? `<div class="result"><div class="h">${s.group === 'DML' ? (undone ? 'Written, then undone by ROLLBACK' : 'The row as it is now') : 'First rows returned'}</div>${table(s.rows, s.group === 'DML')}</div>` : '';
+    const out = s.error
+      ? `<div class="out bad"><b>Refused.</b> ${esc(RULES[s.constraint] || 'Postgres could not do this step.')}</div>`
+      : `<div class="out ${undone ? 'undo' : 'ok'}">${undone ? '↩ <b>Later undone.</b> ' : ''}${esc(s.outcome || '')}</div>`;
+    return `<div class="step ${s.group} ${s.error ? 'err' : ''} ${undone ? 'undone' : ''} ${open}">
+      <div class="rail"><span class="no">${i + 1}</span></div>
+      <div class="body"><div class="top"><span class="tag ${s.group}">${s.group}</span><span class="ms2">${s.ms ?? ''}ms</span></div>
+      <div class="nt">${esc(s.note)}</div>${out}
+      <button class="showsql" data-toggle>${open ? 'Hide' : 'Show'} the SQL</button>
+      <div class="sqlbox">${s.tables?.length ? `<div class="tchips">Touches ${s.tables.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}<pre>${hl(s.sql)}</pre><div class="why"><b>${g[0]}</b> ${g[1]}.</div>${rows}${s.error ? `<div class="errbox">Postgres said: ${esc(s.error)}</div>` : ''}</div></div></div>`;
   }).join('');
-  return `${flow}${summary}${steps}`;
+  return `${flow}${head}<div class="timeline">${steps}</div>`;
 }
 function table(rows, highlight) {
   const cols = Object.keys(rows[0]);
@@ -141,18 +160,22 @@ function table(rows, highlight) {
 
 /* ---------- Views ---------- */
 function joinView() {
-  return `<div class="join"><div class="join-card"><h1>Skip the canteen queue 🍛</h1>
-  <p>CampusCanteen is a real, shared pre-order app. Pick a nickname, order lunch, and watch the database work behind every tap. It is the kind of app you will learn to build in this course.</p>
-  <div class="pills"><span>🗃️ real PostgreSQL</span><span>👥 shared with your batch</span><span>🩻 X-ray mode</span><span>💸 ₹300 play money</span></div>
+  return `<div class="join"><div class="join-card"><div class="join-hero">🍛</div><h1>Skip the canteen queue</h1>
+  <p>A real pre-order app, shared with your whole batch. Order lunch with ₹300 of play money, and watch the database work behind every tap.</p>
+  <div class="join-steps"><div><i>🛒</i><span>Order food from the canteen menu</span></div><div><i>🩻</i><span>Open the X-ray to see the SQL behind each tap</span></div><div><i>👥</i><span>Watch other students' orders arrive live</span></div></div>
   <form id="jf"><input id="nick" maxlength="16" placeholder="Your nickname (made-up, not your real name)" autocomplete="off" required><button class="btn pri" style="width:100%;padding:12px">Join and order →</button></form>
   <div class="warn">Please do not use your real name or any personal detail. Everyone in the batch can see nicknames and orders on the Live board.</div></div></div>`;
 }
 function missionsHtml() {
   const n = MISSIONS.filter((m) => done(m.id)).length;
   const cur = MISSIONS.findIndex((m) => !done(m.id));
-  if (n === MISSIONS.length) return `<div class="win"><h3>🎉 All 4 missions done</h3><p>You just used tables, rows, a transaction and a shared database. Every one of them is something you will build in this course. Keep playing, or head back to the lesson.</p></div>`;
-  return `<section class="missions"><h2>🎯 Your missions <span style="color:#78716c;font-weight:600;font-size:13px">${n} of ${MISSIONS.length}</span></h2><div class="bar"><i style="width:${(n / MISSIONS.length) * 100}%"></i></div>
-  ${MISSIONS.map((m, i) => `<div class="ms ${done(m.id) ? 'done' : i === cur ? 'cur' : ''}"><div class="n">${done(m.id) ? '✓' : i + 1}</div><div><b>${m.t}</b>${i === cur ? `<span>${m.d}</span>${m.id === 'fail' ? '<br><button class="btn sm" data-act="failcart">Fill my cart with 3 Chicken Biryani (₹420)</button>' : ''}${m.id === 'refresh' ? '<br><button class="btn sm" data-act="reload">Reload the page now</button>' : ''}` : ''}</div></div>`).join('')}</section>`;
+  const learn = S.learn ? `<div class="learn"><div><b>${S.learn.icon} What you just saw</b><p>${S.learn.learn}</p></div><button class="x" data-act="dismiss" aria-label="Dismiss">×</button></div>` : '';
+  if (n === MISSIONS.length) return `${learn}<div class="win"><div class="trophy">🏆</div><div><h3>All 4 missions done</h3><p>You just used tables, rows, a transaction, a shared database and a rule that said no. Keep playing, or head back to the lesson.</p></div></div>`;
+  const m = MISSIONS[cur];
+  return `${learn}<section class="missions"><div class="mhead"><b>Your missions</b><span>${n} of ${MISSIONS.length} done</span></div>
+  <div class="mstrip">${MISSIONS.map((x, i) => `<div class="mp ${done(x.id) ? 'done' : i === cur ? 'cur' : ''}"><i>${done(x.id) ? '✓' : x.icon}</i><span>${x.t}</span></div>`).join('')}</div>
+  <div class="mcard"><div class="mnum">Mission ${cur + 1}</div><h3>${m.t}</h3><p>${m.d}</p>
+  ${m.id === 'fail' ? '<button class="btn pri sm" data-act="failcart">Fill my cart with 3 Chicken Biryani (₹420)</button>' : ''}${m.id === 'refresh' ? '<button class="btn pri sm" data-act="reload">Reload the page now</button>' : ''}${m.id === 'board' ? '<button class="btn pri sm" data-tab="board">Open the Live board</button>' : ''}</div></section>`;
 }
 function menuView() {
   const cats = ['All', ...new Set(S.menu.map((m) => m.category))];
@@ -161,7 +184,7 @@ function menuView() {
   const total = lines.reduce((a, l) => a + l.price * l.q, 0);
   return `<div class="cats">${cats.map((c) => `<button class="${c === S.cat ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
   <div class="grid">${list.map((m) => { const q = S.cart[m.id] || 0, out = m.left !== null && m.left <= 0;
-    return `<div class="dish ${out ? 'soldout' : ''}"><div class="em">${m.emoji}</div><b>${esc(m.name)}</b><div class="meta"><span class="dot ${m.is_veg ? 'v' : 'n'}"></span>${m.category}${m.left !== null ? ` · <span class="${m.left <= 3 ? 'low' : ''}">${out ? 'sold out' : m.left + ' left today'}</span>` : ''}</div>
+    return `<div class="dish c-${m.category} ${out ? 'soldout' : ''}"><div class="em">${m.emoji}</div><b>${esc(m.name)}</b><div class="meta"><span class="dot ${m.is_veg ? 'v' : 'n'}"></span>${m.category}${m.left !== null ? ` · <span class="${m.left <= 3 ? 'low' : ''}">${out ? 'sold out' : m.left + ' left today'}</span>` : ''}</div>
     <div class="foot"><span class="price">${inr(m.price)}</span>${out ? '' : q ? `<div class="stepper"><button data-dec="${m.id}" aria-label="Remove one">−</button><b>${q}</b><button data-inc="${m.id}" aria-label="Add one">+</button></div>` : `<button class="btn sm pri" data-inc="${m.id}">Add</button>`}</div></div>`; }).join('')}</div>
   ${lines.length ? `<div class="cart"><div class="lines">${lines.map((l) => `${l.q} × ${esc(l.name)}`).join(' · ')}</div><div class="row"><b style="font-size:17px">${inr(total)}</b>${total > S.me.wallet ? `<span class="need">Wallet has only ${inr(S.me.wallet)}</span>` : ''}<span><button class="btn sm" data-act="clear">Clear</button> <button class="btn pri" data-act="place" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Placing…' : 'Place order'}</button></span></div></div>` : ''}`;
 }
@@ -184,11 +207,11 @@ function boardView() {
 function appView() {
   const body = { menu: menuView, orders: ordersView, board: boardView }[S.tab]();
   return `<header class="hdr"><div class="hdr-in"><div class="logo"><i>🍛</i>CampusCanteen</div><div class="sp"></div>
-    <div class="chip" title="Your wallet">👛 ${inr(S.me.wallet)}</div><div class="chip" title="You">${esc(S.me.nickname)}</div>
+    <div class="chip wal" title="Your wallet">👛 ${inr(S.me.wallet)}</div><div class="chip" title="You">${esc(S.me.nickname)}</div>
     <button class="btn sm ${S.xray ? 'dark' : ''}" data-act="xray">🩻 X-ray ${S.xray ? 'on' : 'off'}</button><button class="btn sm" data-act="logout">Leave</button></div></header>
-  <div class="shell ${S.xray ? 'x' : ''}"><main>${missionsHtml()}<div style="height:12px"></div>
+  <div class="shell ${S.xray ? 'x' : ''}"><main>${missionsHtml()}
     <div class="tabs" role="tablist">${[['menu', '🍽️ Menu'], ['orders', '📦 My orders'], ['board', '📡 Live board']].map(([k, l]) => `<button role="tab" class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}</main>
-    ${S.xray ? `<aside class="xray" aria-label="Database X-ray"><h2>🩻 X-ray</h2><div class="sub">${S.trace ? 'What the database just did for you' : 'See the database behind every tap'}</div>${xrayHtml()}</aside>` : ''}</div>`;
+    ${S.xray ? `<aside class="xray" aria-label="Database X-ray"><h2>🩻 X-ray</h2><div class="sub">${S.trace ? 'What the database just did for you, step by step' : 'See the database behind every tap'}</div>${xrayHtml()}</aside>` : ''}</div>`;
 }
 
 /* ---------- render + events ---------- */
@@ -200,7 +223,7 @@ function render() {
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-tab],[data-cat],[data-inc],[data-dec],[data-act],[data-toggle]'); if (!el) return;
   const d = el.dataset;
-  if (d.toggle !== undefined) return el.parentElement.classList.toggle('open');
+  if (d.toggle !== undefined) { const st = el.closest('.step'); st.classList.toggle('open'); el.textContent = (st.classList.contains('open') ? 'Hide' : 'Show') + ' the SQL'; return; }
   if (d.tab) return showTab(d.tab);
   if (d.cat) { S.cat = d.cat; return render(); }
   if (d.inc) { S.cart[d.inc] = Math.min(20, (S.cart[d.inc] || 0) + 1); return render(); }
@@ -210,6 +233,7 @@ document.addEventListener('click', async (e) => {
     case 'clear': S.cart = {}; return render();
     case 'xray': S.xray = !S.xray; return render();
     case 'logout': return logout();
+    case 'dismiss': S.learn = null; return render();
     case 'reload': sessionStorage.setItem('cc.reloaded', '1'); return location.reload();
     case 'failcart': { const b = S.menu.find((m) => /Chicken Biryani/.test(m.name)); S.cart = b ? { [b.id]: 3 } : {}; S.tab = 'menu'; render(); return toast('Cart filled. Now tap Place order.'); }
     case 'topup': { const r = await api('/api/me/topup', { method: 'POST' }); S.me = r.data.student; save(); setTrace(r.data.trace, 'You topped up your wallet', 'POST /api/me/topup'); return render(); }
